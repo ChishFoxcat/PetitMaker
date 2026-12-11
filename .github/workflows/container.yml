@@ -30,9 +30,8 @@ on:
         description: Mainland filing number; required when the target is cn
         type: string
       icp_url:
-        description: Mainland filing URL
+        description: Mainland filing URL, set together with icp_number
         type: string
-        default: https://beian.miit.gov.cn/
       version:
         description: Version tag; defaults to the release in scripts/build-info.json
         type: string
@@ -54,6 +53,10 @@ jobs:
       image: ${{ steps.plan.outputs.image }}
       version: ${{ steps.plan.outputs.version }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      icp_number: ${{ steps.plan.outputs.icp_number }}
+      icp_url: ${{ steps.plan.outputs.icp_url }}
+      psb_number: ${{ steps.plan.outputs.psb_number }}
+      psb_url: ${{ steps.plan.outputs.psb_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -65,6 +68,11 @@ jobs:
           INPUT_ORIGIN: ${{ inputs.origin }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_ICP_NUMBER: ${{ inputs.icp_number }}
+          INPUT_ICP_URL: ${{ inputs.icp_url }}
+          VAR_ICP_NUMBER: ${{ vars.PETIT_SITE_ICP_NUMBER }}
+          VAR_ICP_URL: ${{ vars.PETIT_SITE_ICP_URL }}
+          VAR_PSB_NUMBER: ${{ vars.PETIT_SITE_PSB_NUMBER }}
+          VAR_PSB_URL: ${{ vars.PETIT_SITE_PSB_URL }}
           ORIGIN_GLOBAL: ${{ vars.PETIT_SITE_ORIGIN_GLOBAL }}
           ORIGIN_CN: ${{ vars.PETIT_SITE_ORIGIN_CN }}
         run: |
@@ -72,6 +80,22 @@ jobs:
           # GHCR names are lowercase, and a repository name is not.
           image="ghcr.io/${REPO,,}"
           version="${INPUT_VERSION:-$(jq -r .release scripts/build-info.json)}"
+
+          # A filing is a pair: a number with its link, or neither. One side alone describes nothing
+          # the pages can render, and the build refuses it, so it is refused here where the message
+          # names the variable instead of after a ten-minute build.
+          icp_number="${INPUT_ICP_NUMBER:-${VAR_ICP_NUMBER:-}}"
+          icp_url="${INPUT_ICP_URL:-${VAR_ICP_URL:-}}"
+          psb_number="${VAR_PSB_NUMBER:-}"
+          psb_url="${VAR_PSB_URL:-}"
+          if { [ -n "${icp_number}" ] && [ -z "${icp_url}" ]; } || { [ -z "${icp_number}" ] && [ -n "${icp_url}" ]; }; then
+            echo "set both PETIT_SITE_ICP_NUMBER (or the icp_number input) and PETIT_SITE_ICP_URL, or neither" >&2
+            exit 1
+          fi
+          if { [ -n "${psb_number}" ] && [ -z "${psb_url}" ]; } || { [ -z "${psb_number}" ] && [ -n "${psb_url}" ]; }; then
+            echo "set both PETIT_SITE_PSB_NUMBER and PETIT_SITE_PSB_URL, or neither" >&2
+            exit 1
+          fi
 
           if [ "${EVENT}" = "workflow_dispatch" ]; then
             if [ -z "${INPUT_ORIGIN}" ]; then
@@ -96,7 +120,17 @@ jobs:
             fi
           fi
 
+          # A mainland deployment must carry its own filing, and there is no default to fall back on.
+          if [ "$(printf '%s' "${matrix}" | jq '[.include[] | select(.target == "cn")] | length')" -gt 0 ] && [ -z "${icp_number}" ]; then
+            echo "a cn build supplies its own filing: set PETIT_SITE_ICP_NUMBER and PETIT_SITE_ICP_URL" >&2
+            exit 1
+          fi
+
           echo "image=${image}" >> "${GITHUB_OUTPUT}"
+          echo "icp_number=${icp_number}" >> "${GITHUB_OUTPUT}"
+          echo "icp_url=${icp_url}" >> "${GITHUB_OUTPUT}"
+          echo "psb_number=${psb_number}" >> "${GITHUB_OUTPUT}"
+          echo "psb_url=${psb_url}" >> "${GITHUB_OUTPUT}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
 
@@ -136,10 +170,10 @@ jobs:
           build-args: |
             PETIT_TARGET=${{ matrix.target }}
             PETIT_SITE_ORIGIN=${{ matrix.origin }}
-            PETIT_SITE_ICP_NUMBER=${{ inputs.icp_number || vars.PETIT_SITE_ICP_NUMBER }}
-            PETIT_SITE_ICP_URL=${{ inputs.icp_url || vars.PETIT_SITE_ICP_URL }}
-            PETIT_SITE_PSB_NUMBER=${{ vars.PETIT_SITE_PSB_NUMBER }}
-            PETIT_SITE_PSB_URL=${{ vars.PETIT_SITE_PSB_URL }}
+            PETIT_SITE_ICP_NUMBER=${{ matrix.target == 'cn' && needs.prepare.outputs.icp_number || '' }}
+            PETIT_SITE_ICP_URL=${{ matrix.target == 'cn' && needs.prepare.outputs.icp_url || '' }}
+            PETIT_SITE_PSB_NUMBER=${{ matrix.target == 'cn' && needs.prepare.outputs.psb_number || '' }}
+            PETIT_SITE_PSB_URL=${{ matrix.target == 'cn' && needs.prepare.outputs.psb_url || '' }}
             PETIT_SITE_LEGACY_ORIGINS=${{ vars.PETIT_SITE_LEGACY_ORIGINS }}
             PETIT_SITE_OPERATOR_EN=${{ vars.PETIT_SITE_OPERATOR_EN }}
             PETIT_SITE_OPERATOR_ZH=${{ vars.PETIT_SITE_OPERATOR_ZH }}
