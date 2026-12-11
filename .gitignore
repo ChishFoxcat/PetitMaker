@@ -23,6 +23,7 @@ artifacts/
 *.sln
 *.sw?
 .tsbuild/
+.vitest-cache/
 
 # Logs and coverage
 *.log

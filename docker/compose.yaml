@@ -1,0 +1,83 @@
+# Compose for a self-hosted deployment.
+#
+# The identity values are read from this shell's environment and handed to the build as arguments:
+# the origin is required, a mainland build also requires its own filing, and everything else keeps
+# the project's own value when left unset. Every service is behind a profile, so nothing builds by
+# accident:
+#
+#   PETIT_SITE_ORIGIN=https://maps.example.org docker compose -f docker/compose.yaml --profile prod build
+#   docker compose -f docker/compose.yaml --profile prod up -d global
+#   docker compose -f docker/compose.yaml --profile dev up dev
+#
+# A build whose BuildKit network cannot reach the advisory endpoint (a proxying resolver) fails the
+# audit stage by design; build that image with the Docker CLI instead, which can grant host
+# networking: docker build --network host -f docker/Dockerfile --target prod .
+
+name: petitmaker
+
+services:
+  global:
+    profiles: [prod]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: prod
+      args:
+        PETIT_TARGET: global
+        PETIT_SITE_ORIGIN: ${PETIT_SITE_ORIGIN:-}
+        PETIT_SITE_LEGACY_ORIGINS: ${PETIT_SITE_LEGACY_ORIGINS:-}
+        PETIT_SITE_OPERATOR_EN: ${PETIT_SITE_OPERATOR_EN:-}
+        PETIT_SITE_OPERATOR_ZH: ${PETIT_SITE_OPERATOR_ZH:-}
+        PETIT_SITE_PRIVACY_EMAIL: ${PETIT_SITE_PRIVACY_EMAIL:-}
+        PETIT_SITE_SECURITY_EMAIL: ${PETIT_SITE_SECURITY_EMAIL:-}
+        PETIT_SITE_QQ: ${PETIT_SITE_QQ:-}
+        PETIT_SITE_HOST_NETWORK_EN: ${PETIT_SITE_HOST_NETWORK_EN:-}
+        PETIT_SITE_HOST_NETWORK_ZH: ${PETIT_SITE_HOST_NETWORK_ZH:-}
+        PETIT_SITE_EDGE_DELIVERY_EN: ${PETIT_SITE_EDGE_DELIVERY_EN:-}
+        PETIT_SITE_EDGE_DELIVERY_ZH: ${PETIT_SITE_EDGE_DELIVERY_ZH:-}
+    image: ${PETIT_IMAGE_NAMESPACE:-petitmaker}:${PETIT_VERSION:-local}-global
+    ports:
+      - "${PETIT_GLOBAL_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  cn:
+    profiles: [prod]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: prod
+      args:
+        PETIT_TARGET: cn
+        PETIT_SITE_ORIGIN: ${PETIT_SITE_ORIGIN:-}
+        PETIT_SITE_ICP_NUMBER: ${PETIT_SITE_ICP_NUMBER:-}
+        PETIT_SITE_ICP_URL: ${PETIT_SITE_ICP_URL:-}
+        PETIT_SITE_PSB_NUMBER: ${PETIT_SITE_PSB_NUMBER:-}
+        PETIT_SITE_PSB_URL: ${PETIT_SITE_PSB_URL:-}
+        PETIT_SITE_LEGACY_ORIGINS: ${PETIT_SITE_LEGACY_ORIGINS:-}
+        PETIT_SITE_OPERATOR_EN: ${PETIT_SITE_OPERATOR_EN:-}
+        PETIT_SITE_OPERATOR_ZH: ${PETIT_SITE_OPERATOR_ZH:-}
+        PETIT_SITE_PRIVACY_EMAIL: ${PETIT_SITE_PRIVACY_EMAIL:-}
+        PETIT_SITE_SECURITY_EMAIL: ${PETIT_SITE_SECURITY_EMAIL:-}
+        PETIT_SITE_QQ: ${PETIT_SITE_QQ:-}
+        PETIT_SITE_HOST_NETWORK_EN: ${PETIT_SITE_HOST_NETWORK_EN:-}
+        PETIT_SITE_HOST_NETWORK_ZH: ${PETIT_SITE_HOST_NETWORK_ZH:-}
+        PETIT_SITE_EDGE_DELIVERY_EN: ${PETIT_SITE_EDGE_DELIVERY_EN:-}
+        PETIT_SITE_EDGE_DELIVERY_ZH: ${PETIT_SITE_EDGE_DELIVERY_ZH:-}
+    image: ${PETIT_IMAGE_NAMESPACE:-petitmaker}:${PETIT_VERSION:-local}-cn
+    ports:
+      - "${PETIT_CN_PORT:-8081}:8080"
+    restart: unless-stopped
+
+  dev:
+    profiles: [dev]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: dev
+    image: ${PETIT_IMAGE_NAMESPACE:-petitmaker}:dev
+    ports:
+      - "${PETIT_DEV_PORT:-5173}:5173"
+    volumes:
+      # The source tree is the host's; node_modules stays the image's so host binaries never load.
+      - ..:/app
+      - /app/node_modules

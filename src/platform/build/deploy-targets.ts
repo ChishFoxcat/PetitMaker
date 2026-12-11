@@ -1,4 +1,5 @@
 /** Deployment metadata shared by the generated document head and the in-app legal surfaces. */
+import { siteIdentityOverride, type SiteIdentity } from './site-identity.ts';
 import { bundledTargetId } from './target.ts';
 
 export type DeployTargetId = 'global' | 'cn';
@@ -45,7 +46,9 @@ export interface DeployTarget {
   fileCountLimit: number;
 }
 
-export const DEPLOY_TARGETS: Record<DeployTargetId, DeployTarget> = {
+/** The project's own two deployments. A build that supplies an identity rewrites the one it asks
+ *  for (`DEPLOY_TARGETS` below); this table is what every other deployment reads. */
+const OFFICIAL_TARGETS: Record<DeployTargetId, DeployTarget> = {
   global: {
     id: 'global',
     htmlLang: 'en',
@@ -97,6 +100,45 @@ export const DEPLOY_TARGETS: Record<DeployTargetId, DeployTarget> = {
 
 /** Vite injects the build target; Node-based generators read the environment fallback. */
 declare const process: { env?: Record<string, string | undefined> } | undefined;
+
+/** The deployment this build asked for: the same answer `activeTarget()` gives, resolved once so
+ *  the entry rewritten below is the entry looked up later. */
+const REQUESTED_TARGET: DeployTargetId = (bundledTargetId() ?? (typeof process !== 'undefined' ? process.env?.PETIT_TARGET : undefined)) === 'cn' ? 'cn' : 'global';
+
+/** What a build refuses above when it hosts its own files: a server takes more than the managed
+ *  hosts' two thousand, and the number still stops an accidental endless output. */
+const SELF_HOSTED_FILE_LIMIT = 20_000;
+
+/**
+ * One target's entry as this build carries it.
+ *
+ * An identity means the people running this build own the site: their origin replaces the target's,
+ * and the target's former domains, search verifications and filing describe deployments this build
+ * is not, so none of them is inherited. Left out, every field keeps the project's own value.
+ */
+function withIdentity(target: DeployTarget, identity: SiteIdentity): DeployTarget {
+  if (identity.origin === undefined) return target;
+  return {
+    ...target,
+    canonicalOrigin: identity.origin,
+    legacyOrigins: identity.legacyOrigins ?? [],
+    alternateNames: [],
+    verificationMetas: [],
+    icpNumber: identity.icpNumber ?? null,
+    icpUrl: identity.icpUrl ?? null,
+    psbNumber: identity.psbNumber ?? null,
+    psbUrl: identity.psbUrl ?? null,
+    fileCountLimit: SELF_HOSTED_FILE_LIMIT,
+  };
+}
+
+/** The identity this build carries, and the one target whose entry it rewrites. */
+const SITE_IDENTITY = siteIdentityOverride();
+
+export const DEPLOY_TARGETS: Record<DeployTargetId, DeployTarget> = {
+  global: REQUESTED_TARGET === 'global' ? withIdentity(OFFICIAL_TARGETS.global, SITE_IDENTITY) : OFFICIAL_TARGETS.global,
+  cn: REQUESTED_TARGET === 'cn' ? withIdentity(OFFICIAL_TARGETS.cn, SITE_IDENTITY) : OFFICIAL_TARGETS.cn,
+};
 
 /** Resolve unknown targets to the filing-free global deployment. */
 export function targetById(id: string | undefined | null): DeployTarget {

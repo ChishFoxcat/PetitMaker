@@ -1,0 +1,36 @@
+# Build context filter for `docker build -f docker/Dockerfile .`.
+#
+# BuildKit reads this file because it sits beside the Dockerfile. Everything the build reads stays:
+# the manifests, src/, scripts/, security/, public/, edge/, licenses/ and the committed stamp. What
+# is left out is history, local state and output another machine produced.
+
+# History is not needed: the build identity is the committed scripts/build-info.json.
+.git
+.gitignore
+
+# Local state and secrets.
+.env
+.env.*
+*.local
+.vscode
+.idea
+.DS_Store
+
+# Dependencies and output from the host; the image installs and builds its own.
+node_modules
+**/node_modules
+dist
+dist-lite
+dist-taptap
+artifacts
+coverage
+.tsbuild
+.vitest-cache
+*.log
+
+# Release media and contributor notes are not read by the build. The Markdown beside them is: the
+# license, security and changelog documents are imported as text by the legal registry.
+docs/media
+README.md
+CONTRIBUTING.md
+AGENTS.md

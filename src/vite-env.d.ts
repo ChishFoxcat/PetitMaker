@@ -13,6 +13,9 @@ declare const __PETIT_LITE_HOST__: string | undefined;
 declare const __PETIT_WEB_HOST__: string | undefined;
 /** The deployment target id; read only through `platform/build/target.ts`. */
 declare const __PETIT_TARGET__: string | undefined;
+/** The identity this build supplies for a site its maintainers do not run; read only through
+ *  `platform/build/site-identity.ts`. */
+declare const __PETIT_SITE__: import('./platform/build/site-identity.ts').SiteIdentity | undefined;
 /** The map check's asset folder under the site root, content-hashed in web builds. */
 declare const __PETIT_MODERATION_DIR__: string | undefined;
 /** Base64 JSON of each module worker's output files in web builds; empty elsewhere. */

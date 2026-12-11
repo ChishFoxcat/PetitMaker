@@ -25,6 +25,7 @@ import { SIGN_IN_PATH, handleSignIn } from './edge/sign-in.js';
 import { activeLiteHost } from './src/platform/build/lite-hosts.ts';
 import { activeWebHost } from './src/platform/build/web-hosts.ts';
 import { enginePolyfills, webHostBuildPlugin, webHostBuildFolder, webHostTarget } from './scripts/web-host-build.mts';
+import { siteIdentityFromEnv } from './src/platform/build/site-identity.ts';
 
 // Local endpoints extend only the development CSP; production uses the canonical policy.
 function devCspExtensionPlugin(rawConnect: string | undefined, rawFont: string | undefined) {
@@ -227,6 +228,10 @@ export default defineConfig(({ mode, command }) => {
   const lite = mode === 'lite';
   const viteEnv = loadEnv(mode, process.cwd(), 'VITE_');
   const petitEnv = loadEnv(mode, process.cwd(), 'PETIT_');
+  // A deployment that supplies its own identity fails here, before the build spends minutes on a
+  // site whose origin, filing or operator it could not describe.
+  const identity = siteIdentityFromEnv({ ...petitEnv, ...process.env }, TARGET.id);
+  if (identity.problems.length > 0) throw new Error(`[site identity] ${identity.problems.join('; ')}`);
   const exportSiteMark = (process.env.PETIT_EXPORT_SITE_MARK ?? petitEnv.PETIT_EXPORT_SITE_MARK) === '1';
   // The web build fingerprints the map check's folder and lists each worker's files for the warm schedule.
   const webBuild = !lite && command === 'build';
@@ -299,6 +304,7 @@ export default defineConfig(({ mode, command }) => {
       ...(lite ? { 'import.meta.url': 'document.baseURI' } : {}),
       __PETIT_LITE__: JSON.stringify(lite),
       __PETIT_TARGET__: JSON.stringify(TARGET.id),
+      __PETIT_SITE__: JSON.stringify(identity.identity),
       __PETIT_LITE_HOST__: JSON.stringify(LITE_HOST.id),
       __PETIT_WEB_HOST__: JSON.stringify(!lite && WEB_HOST ? WEB_HOST.id : ''),
       // Deployments opt into the export footer's public URL and QR code explicitly. Keeping this

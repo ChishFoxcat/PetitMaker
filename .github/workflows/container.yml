@@ -1,0 +1,156 @@
+# Builds the self-hosted images and publishes them to the GitHub Container Registry.
+#
+# A manual run builds one deployment from the inputs. A `v*` tag builds every deployment whose origin
+# is configured as a repository variable, so a release never publishes a site nobody named:
+#   vars.PETIT_SITE_ORIGIN_GLOBAL   https origin of the global site
+#   vars.PETIT_SITE_ORIGIN_CN       https origin of the mainland site
+#   vars.PETIT_SITE_ICP_NUMBER      filing number the mainland build must carry
+#   vars.PETIT_SITE_ICP_URL         filing link
+#   vars.PETIT_SITE_OPERATOR_EN/ZH, PETIT_SITE_PRIVACY_EMAIL, PETIT_SITE_SECURITY_EMAIL,
+#   vars.PETIT_SITE_QQ, PETIT_SITE_HOST_NETWORK_EN/ZH, PETIT_SITE_EDGE_DELIVERY_EN/ZH
+#
+# The audit stage needs the advisory endpoint, which GitHub's runners reach directly; the local
+# fake-IP workaround (`--network host`) is not used here.
+
+name: Container
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target to build
+        type: choice
+        options: [global, cn]
+        default: global
+      origin:
+        description: HTTPS origin the image is served from
+        type: string
+        required: true
+      icp_number:
+        description: Mainland filing number; required when the target is cn
+        type: string
+      icp_url:
+        description: Mainland filing URL
+        type: string
+        default: https://beian.miit.gov.cn/
+      version:
+        description: Version tag; defaults to the release in scripts/build-info.json
+        type: string
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.plan.outputs.image }}
+      version: ${{ steps.plan.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_ORIGIN: ${{ inputs.origin }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_ICP_NUMBER: ${{ inputs.icp_number }}
+          ORIGIN_GLOBAL: ${{ vars.PETIT_SITE_ORIGIN_GLOBAL }}
+          ORIGIN_CN: ${{ vars.PETIT_SITE_ORIGIN_CN }}
+        run: |
+          set -eu
+          # GHCR names are lowercase, and a repository name is not.
+          image="ghcr.io/${REPO,,}"
+          version="${INPUT_VERSION:-$(jq -r .release scripts/build-info.json)}"
+
+          if [ "${EVENT}" = "workflow_dispatch" ]; then
+            if [ -z "${INPUT_ORIGIN}" ]; then
+              echo "origin is required: the image must know the site it serves" >&2
+              exit 1
+            fi
+            matrix=$(jq -nc --arg t "${INPUT_TARGET}" --arg o "${INPUT_ORIGIN}" \
+              '{include:[{target:$t,origin:$o}]}')
+          else
+            matrix='{"include":[]}'
+            if [ -n "${ORIGIN_GLOBAL}" ]; then
+              matrix=$(printf '%s' "${matrix}" | jq -c --arg o "${ORIGIN_GLOBAL}" \
+                '.include += [{target:"global",origin:$o}]')
+            fi
+            if [ -n "${ORIGIN_CN}" ]; then
+              matrix=$(printf '%s' "${matrix}" | jq -c --arg o "${ORIGIN_CN}" \
+                '.include += [{target:"cn",origin:$o}]')
+            fi
+            if [ "$(printf '%s' "${matrix}" | jq '.include | length')" -eq 0 ]; then
+              echo "set PETIT_SITE_ORIGIN_GLOBAL and/or PETIT_SITE_ORIGIN_CN before tagging" >&2
+              exit 1
+            fi
+          fi
+
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+
+  image:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: prod
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+            ${{ needs.prepare.outputs.image }}:${{ matrix.target }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.licenses=FSL-1.1-ALv2
+          build-args: |
+            PETIT_TARGET=${{ matrix.target }}
+            PETIT_SITE_ORIGIN=${{ matrix.origin }}
+            PETIT_SITE_ICP_NUMBER=${{ inputs.icp_number || vars.PETIT_SITE_ICP_NUMBER }}
+            PETIT_SITE_ICP_URL=${{ inputs.icp_url || vars.PETIT_SITE_ICP_URL }}
+            PETIT_SITE_PSB_NUMBER=${{ vars.PETIT_SITE_PSB_NUMBER }}
+            PETIT_SITE_PSB_URL=${{ vars.PETIT_SITE_PSB_URL }}
+            PETIT_SITE_LEGACY_ORIGINS=${{ vars.PETIT_SITE_LEGACY_ORIGINS }}
+            PETIT_SITE_OPERATOR_EN=${{ vars.PETIT_SITE_OPERATOR_EN }}
+            PETIT_SITE_OPERATOR_ZH=${{ vars.PETIT_SITE_OPERATOR_ZH }}
+            PETIT_SITE_PRIVACY_EMAIL=${{ vars.PETIT_SITE_PRIVACY_EMAIL }}
+            PETIT_SITE_SECURITY_EMAIL=${{ vars.PETIT_SITE_SECURITY_EMAIL }}
+            PETIT_SITE_QQ=${{ vars.PETIT_SITE_QQ }}
+            PETIT_SITE_HOST_NETWORK_EN=${{ vars.PETIT_SITE_HOST_NETWORK_EN }}
+            PETIT_SITE_HOST_NETWORK_ZH=${{ vars.PETIT_SITE_HOST_NETWORK_ZH }}
+            PETIT_SITE_EDGE_DELIVERY_EN=${{ vars.PETIT_SITE_EDGE_DELIVERY_EN }}
+            PETIT_SITE_EDGE_DELIVERY_ZH=${{ vars.PETIT_SITE_EDGE_DELIVERY_ZH }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true

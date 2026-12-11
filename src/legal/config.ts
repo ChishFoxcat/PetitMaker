@@ -1,6 +1,7 @@
 import { APP_NAME } from '../i18n/terms/brand';
 import { activeTarget, type DeployTargetId } from '../platform/build/deploy-targets';
 import { ON_OWN_SITE } from '../platform/build/edition';
+import { siteIdentityOverride } from '../platform/build/site-identity';
 
 /** Shared facts for legal documents, About, filing rows and generated site metadata. */
 /** A person the About surfaces credit. `sort` is the lowercase romanization they are ordered by;
@@ -100,22 +101,29 @@ const PLATFORM_HOSTING: Pick<LegalConfig, 'privacyHostNetwork' | 'privacyEdgeDel
 /** The active deployment owns its origin and filing facts. */
 const TARGET = activeTarget();
 
+/** What this build supplies for the surfaces a self-hosted deployment owns. */
+const IDENTITY = siteIdentityOverride();
+
 export const LEGAL: LegalConfig = {
   canonicalOrigin: TARGET.canonicalOrigin,
   legacyOrigins: TARGET.legacyOrigins,
   productName: APP_NAME,
 
-  operatorName: { en: 'PetitMaker Team', zh: '谷地工坊团队' },
-  privacyContactEmail: 'petit.maker@outlook.com',
-  securityContactEmail: 'petit.maker@outlook.com',
-  qqFeedbackChannel: 'pd76247629',
+  operatorName: IDENTITY.operatorName ?? { en: 'PetitMaker Team', zh: '谷地工坊团队' },
+  privacyContactEmail: IDENTITY.privacyContactEmail ?? 'petit.maker@outlook.com',
+  securityContactEmail: IDENTITY.securityContactEmail ?? 'petit.maker@outlook.com',
+  qqFeedbackChannel: IDENTITY.qqFeedbackChannel ?? 'pd76247629',
 
   // A filing names the deployment's domain; a package another platform serves is not under it.
   icpNumber: ON_OWN_SITE ? TARGET.icpNumber : null,
   icpUrl: ON_OWN_SITE ? TARGET.icpUrl : null,
   psbNumber: ON_OWN_SITE ? TARGET.psbNumber : null,
   psbUrl: ON_OWN_SITE ? TARGET.psbUrl : null,
-  ...(ON_OWN_SITE ? PRIVACY_HOSTING[TARGET.id] : PLATFORM_HOSTING),
+  ...(ON_OWN_SITE
+    ? IDENTITY.privacyHostNetwork !== undefined && IDENTITY.privacyEdgeDelivery !== undefined
+      ? { privacyHostNetwork: IDENTITY.privacyHostNetwork, privacyEdgeDelivery: IDENTITY.privacyEdgeDelivery }
+      : PRIVACY_HOSTING[TARGET.id]
+    : PLATFORM_HOSTING),
 
   effectiveDates: {
     privacy: '2026-12-07',
