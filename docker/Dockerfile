@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # A self-hosted PetitMaker deployment: the site is built once per identity and served as static
 # files. Stages:
@@ -17,13 +16,20 @@
 # `--network host` is what the audit stage needs: BuildKit's own network cannot post to the advisory
 # endpoint behind a proxying resolver, and a gate that silently skipped itself would be no gate.
 #
+# There is no `# syntax=` pin: the file uses only cache mounts and the automatic platform arguments,
+# and a frontend image fetched at every build is one more request that can fail before the build.
+#
 # The base images are pinned by the digest of their multi-architecture index. Moving a pin is a
 # deliberate change: pull the new tag, then replace the digest here.
 
 ARG NODE_IMAGE=node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
 
-FROM ${NODE_IMAGE} AS deps
+# Node runs on the build machine's own architecture, never under emulation: the build output is
+# platform-independent, and a cross-architecture V8 or a native binding can fault (SIGILL) inside
+# QEMU. The prod stage below still resolves to the target platform, so an arm64 image is an arm64
+# nginx holding the same files.
+FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS deps
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false
 # `--ignore-scripts` is what npm 12 already does by default here: the four packages that carry an
@@ -94,6 +100,7 @@ RUN ./node_modules/.bin/tsc -p tsconfig.json \
  && PETIT_RELEASE=1 ./node_modules/.bin/vite-node scripts/build-legal-pages.mts
 
 FROM ${NGINX_IMAGE} AS prod
+# `COPY --from` crosses architectures: the files were built once, on the build platform.
 # The image's own main configuration is replaced: it logs to files this user cannot write, and this
 # deployment decides its own log, pid and temporary paths.
 COPY docker/nginx/nginx.conf /etc/nginx/nginx.conf
@@ -105,6 +112,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 15
 
 FROM deps AS dev
+# Inherits the build platform, so a developer's container runs native code too.
 USER root
 WORKDIR /app
 COPY --from=deps --chown=node:node /app/node_modules /app/node_modules

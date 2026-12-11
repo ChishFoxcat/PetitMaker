@@ -221,6 +221,7 @@ CI 是 `.github/workflows/container.yml`：手动运行按输入构建单个目�
 - 身份参数：`PETIT_SITE_ORIGIN`（镜像必填）、`PETIT_SITE_ICP_NUMBER/URL`（`PETIT_TARGET=cn` 时必填）、`PETIT_SITE_OPERATOR_EN/ZH`、`PETIT_SITE_*_EMAIL`、`PETIT_SITE_QQ`、`PETIT_SITE_HOST_NETWORK_*`、`PETIT_SITE_EDGE_DELIVERY_*`。**全部可选字段缺省时沿用上游值**；源码侧合并点是 `src/platform/build/site-identity.ts`，注入点是 `vite.config.ts` 的 `__PETIT_SITE__`。
 - `PETIT_SITE_ORIGIN` 一旦设置，该目标不再继承上游的旧域名、搜索验证与备案；`cn` 必须自带备案，否则 `vite.config.ts` 在构建开始前报错。
 - 构建走 release 语义：`tsc` → `vite build` → `PETIT_RELEASE=1 vite-node scripts/build-legal-pages.mts`。不走 `build:release`，因为它的 `stamp:check` 需要 `.git`。
+- `deps`/`audit`/`build` 固定在 `--platform=${BUILDPLATFORM}`：产物与平台无关，多架构构建时 Node 只在本机架构跑一次，`prod` 阶段再按目标架构装 nginx 并 `COPY --from=build`。不这么做时 arm64 目标会在 x64 runner 的 QEMU 里跑 V8 与原生绑定，可能直接 SIGILL（构建退出码 132）。
 - `npm audit --omit=dev --audit-level=high` 是构建闸门；网络失败会重试（6 次、指数退避），报告告警则失败。`docker compose build` 不携带 host 网络，代理型 DNS 环境下会卡在审计阶段，此时用 `docker build --network host`。镜像扫描是独立脚本，不在构建链里。
 - dev 阶段的 `/app/node_modules` 必须在镜像内归 `node` 用户：`COPY` 只改被复制项的属主，目标目录由 root 创建。`npmmirror` 等镜像源的 audit 端点不兼容，不要用它替代。
 - 分发约束（FSL-1.1-ALv2）：不得用于商业替代服务；再分发必须带许可证或其链接、不得移除版权声明；PetitMaker 名称/logo 只能用于指明来源；`src/assets` 的原创美术是 All Rights Reserved，游戏衍生素材另受游戏方约束。镜像产物已包含 `/license`、`/terms`、`/asset-licenses` 页面与 `licenses/` 目录。
