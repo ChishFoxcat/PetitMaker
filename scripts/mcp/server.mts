@@ -3,7 +3,7 @@
  * in one of two modes:
  *
  *   node /absolute/path/to/scripts/mcp/server.mts --dir /absolute/path/to/maps [--dir <more>] [--in-place]
- *   node /absolute/path/to/scripts/mcp/server.mts --live [--dev]
+ *   node /absolute/path/to/scripts/mcp/server.mts --live [--dev] [--site <address>]...
  *
  * The file mode works on map files. `--dir` names a directory map files may be read and written in,
  * and may be given more than once; a relative path in a call is read against the first. `--in-place`
@@ -12,8 +12,9 @@
  * The live mode works on the map open in the user's PetitMaker tab (`live.mts`). It listens on
  * 127.0.0.1 alone, on a port the system picks, for that tab, which the user connects with the
  * pairing code this start made; `--dev` also answers a page served from this machine, for the app
- * under development. The npm package `petitmaker-mcp` is this mode alone, bundled, with no clone
- * (`build-package.mts`); both run the one loop of `stdio.mts`.
+ * under development, and each `--site` answers a page at another site's address, such as a
+ * self-hosted copy, and gives that site a pairing link. The npm package `petitmaker-mcp` is this
+ * mode alone, bundled, with no clone (`build-package.mts`); both run the one loop of `stdio.mts`.
  *
  * Either needs Node as `.node-version` names it and the clone's installed dependencies, and runs the
  * app's modules from source through Vite, as the test runner does (`source.mts`). Standard output carries protocol
@@ -29,7 +30,7 @@ const send = protocolOutput();
 
 const options = launchOptions(process.argv.slice(2));
 if (!options) {
-  console.error('usage: node scripts/mcp/server.mts --dir <directory of map files> [--dir <another>] [--in-place]\n       node scripts/mcp/server.mts --live [--dev]');
+  console.error('usage: node scripts/mcp/server.mts --dir <directory of map files> [--dir <another>] [--in-place]\n       node scripts/mcp/server.mts --live [--dev] [--site <address>]...');
   process.exit(2);
 }
 
@@ -48,7 +49,7 @@ if (options.live) {
   const live = await source.load('scripts/mcp/live.mts') as typeof import('./live.mts');
   // What a page offers, read from the tools' registry itself: the list a client is given before a tab is connected.
   const { pageOffer } = await source.load('src/agent/exec/tool-host.ts') as typeof import('../../src/agent/exec/tool-host');
-  served = await liveServed({ createMcpServer: core.createMcpServer, ...live }, { dev: options.dev, offer: pageOffer() }, send);
+  served = await liveServed({ createMcpServer: core.createMcpServer, ...live }, { dev: options.dev, sites: options.sites, offer: pageOffer() }, send);
 } else {
   const file = await source.load('scripts/mcp/file.mts') as typeof import('./file.mts');
   let session: ReturnType<typeof file.createFileSession>;

@@ -11,7 +11,7 @@ import type { createMcpServer } from './server-core.mts';
 import type { createLiveSession, listenLive } from './live.mts';
 import type { PageOffer } from '../../src/agent/exec/tool-host';
 
-export type Launch = { live: false; dirs: string[]; inPlace: boolean } | { live: true; dev: boolean };
+export type Launch = { live: false; dirs: string[]; inPlace: boolean } | { live: true; dev: boolean; sites: string[] };
 
 type Server = ReturnType<typeof createMcpServer>;
 
@@ -33,12 +33,22 @@ export function protocolOutput(): (line: string) => void {
   return (line) => { write(`${line}\n`); };
 }
 
+/** Whether `value` is a site address the live mode can answer, with no query, fragment or credentials. */
+function siteAddress(value: string): boolean {
+  let url: URL;
+  try { url = new URL(value); } catch { return false; }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') return false;
+  return url.protocol === 'https:' || url.protocol === 'http:';
+}
+
 /**
  * What the arguments ask for, or null where they ask for nothing this program does. `bare` is the
  * mode a start that names none is: none for the program run from source, live for the package.
+ * `--site` may be given more than once for pages outside the product's own sites that the live mode
+ * answers too.
  */
 export function launchOptions(argv: readonly string[], bare: 'live' | null = null): Launch | null {
-  const dirs: string[] = [];
+  const dirs: string[] = [], sites: string[] = [];
   let inPlace = false, live = false, dev = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -46,19 +56,23 @@ export function launchOptions(argv: readonly string[], bare: 'live' | null = nul
     else if (arg === '--live') live = true;
     else if (arg === '--dev') dev = true;
     else if (arg === '--dir' && argv[i + 1] !== undefined) dirs.push(argv[++i]!);
-    else return null;
+    else if (arg === '--site' && argv[i + 1] !== undefined) {
+      const address = argv[++i]!;
+      if (!siteAddress(address)) return null;
+      sites.push(address);
+    } else return null;
   }
   if (bare === 'live' && dirs.length === 0 && !inPlace) live = true;
   // The modes do not mix: a live start names no directory, and a file start no page.
-  if (live) return dirs.length === 0 && !inPlace ? { live, dev } : null;
-  return dirs.length > 0 && !dev ? { live, dirs, inPlace } : null;
+  if (live) return dirs.length === 0 && !inPlace ? { live, dev, sites } : null;
+  return dirs.length > 0 && !dev && sites.length === 0 ? { live, dirs, inPlace } : null;
 }
 
 /** The live mode's server, listening for the tab, from the protocol and the live session a launcher loaded and the
  *  page's offer it read: from the tools' registry where it runs from source, from its own bundle in the package. */
 export async function liveServed(
   modules: { createMcpServer: typeof createMcpServer; createLiveSession: typeof createLiveSession; listenLive: typeof listenLive },
-  start: { dev: boolean; offer: PageOffer }, send: (line: string) => void,
+  start: { dev: boolean; sites: readonly string[]; offer: PageOffer }, send: (line: string) => void,
 ): Promise<Served> {
   let agent = '';
   const session = modules.createLiveSession({ ...start, agent: () => agent });

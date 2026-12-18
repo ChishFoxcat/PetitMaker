@@ -40,6 +40,7 @@ describe('a pairing link in the address', () => {
 
   spec('ASST-121', 'reads only a fragment that is exactly a whole code', () => {
     expect(readPairingFragment(fragmentOf(pairingLink('https://site.example', CODE)))).toBe(CODE);
+    expect(pairingLink('https://site.example/petitmaker/', CODE)).toBe(`https://site.example/petitmaker/#pair=${CODE}`);
     expect(readPairingFragment(`#pair=${CODE.toLowerCase()}`)).toBe(CODE.toLowerCase());
     for (const other of ['', '#', '#pair=', `#pair=${CODE.slice(1)}`, `#pair=${CODE}&next=1`, `#pair=${CODE}%20`, `#pair= ${CODE}`, `#code=${CODE}`, `#/pair=${CODE}`, `#PAIR=${CODE}`, '#pair=0000-0000-0000-0000']) {
       expect(readPairingFragment(other), other).toBeUndefined();

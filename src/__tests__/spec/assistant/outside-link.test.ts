@@ -153,13 +153,14 @@ describe('the page\'s link to the local program', () => {
     expect(outsideLink.get()).toEqual({ phase: 'failed', why: 'blocked' });
   });
 
-  spec('ASST-111', 'fails the attempt, and does not stay connecting, where the browser cannot sign the proof', async () => {
+  spec('ASST-111', 'signs with its own HMAC where the browser has no Web Crypto subtle, as on a plain-http self-hosted site', async () => {
     const { session } = await program();
     wire(session);
     vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(7) });
     outsideLink.begin(session.code());
     await settle();
-    expect(outsideLink.get()).toEqual({ phase: 'failed', why: 'absent' });
+    expect(outsideLink.get()).toEqual({ phase: 'connected', agent: 'Test Host' });
+    outsideLink.end();
     expect(session.handle.current()).toBeUndefined();
   });
 

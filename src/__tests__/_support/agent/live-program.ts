@@ -17,9 +17,9 @@ export type LiveSession = ReturnType<typeof createLiveSession>;
 export interface ProgramReply { id?: number; result?: Record<string, unknown>; error?: { code: number; message: string } }
 
 /** A live session with its protocol side, after the handshake as the agent host `Test Host` unless `handshake` is off. */
-export async function liveProgram(opts: { dev?: boolean; handshake?: boolean; offer: PageOffer }) {
+export async function liveProgram(opts: { dev?: boolean; handshake?: boolean; sites?: readonly string[]; offer: PageOffer }) {
   let agent = '';
-  const session = createLiveSession({ dev: opts.dev === true, agent: () => agent, random: () => PROGRAM_BYTES, offer: opts.offer });
+  const session = createLiveSession({ dev: opts.dev === true, sites: opts.sites, agent: () => agent, random: () => PROGRAM_BYTES, offer: opts.offer });
   session.listening(PROGRAM_PORT);
   const notices: string[] = [];
   const lines: string[] = [];

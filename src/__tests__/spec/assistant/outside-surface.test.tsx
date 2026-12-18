@@ -11,7 +11,7 @@ import { deriveView } from '../../../agent/core/view/project-view';
 import {
   callerQuiet, emptyView, initialZone, keyGone, reduceZone, timeWorked, type LinkState, type PanelView, type ZoneFacts,
 } from '../../../agent/panel';
-import { HOST_SETUP, PROGRAM_PACKAGE, groupPairingCode, pairingCode, readPairingCode } from '../../../agent/exec/live-wire';
+import { CONNECT_TOOL, HOST_SETUP, PROGRAM_PACKAGE, groupPairingCode, hostSetupFor, pairingCode, readLiveSite, readPairingCode } from '../../../agent/exec/live-wire';
 import { translateFor } from '../../../i18n/context';
 import type { TextKey } from '../../../i18n/keys';
 import { PanelShell } from '../../../ui/agent/PanelShell';
@@ -154,6 +154,22 @@ describe('the pairing step', () => {
       expect(HOST_SETUP.command).toBe(`npx -y ${PROGRAM_PACKAGE}@latest`);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  spec('ASST-122', 'names its own site in the prompt for a page outside the product\'s own sites, and keeps the product setup for one of them', () => {
+    expect(hostSetupFor('https://petitmaker.cc/')).toEqual(HOST_SETUP);
+    const setup = hostSetupFor('https://map.example.com/petitmaker/');
+    expect(setup.server).toBe('petitmaker-map-example-com');
+    expect(JSON.parse(setup.config)).toEqual({
+      mcpServers: { [setup.server]: { command: 'npx', args: ['-y', `${PROGRAM_PACKAGE}@latest`, '--site', 'https://map.example.com/petitmaker'] } },
+    });
+    expect(setup.command).toBe(`npx -y ${PROGRAM_PACKAGE}@latest --site https://map.example.com/petitmaker`);
+    expect(setup.tool).toBe(CONNECT_TOOL);
+    expect(readLiveSite('http://localhost:8080/')).toEqual({ origin: 'http://localhost:8080', base: 'http://localhost:8080', server: 'petitmaker-localhost-8080' });
+    expect(readLiveSite('http://192.168.1.5:8080/')).toEqual({ origin: 'http://192.168.1.5:8080', base: 'http://192.168.1.5:8080', server: 'petitmaker-192-168-1-5-8080' });
+    for (const bad of ['ftp://map.example.com', 'https://map.example.com/?q=1', 'https://map.example.com/#pair=x', 'https://user:pass@map.example.com', 'not a url']) {
+      expect(readLiveSite(bad), bad).toBeUndefined();
     }
   });
 

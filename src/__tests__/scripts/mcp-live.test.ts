@@ -8,6 +8,7 @@ import { request } from 'node:http';
 
 import { listenLive, SITE_ORIGINS } from '../../../scripts/mcp/live.mts';
 import { STATELESS_VERSION } from '../../../scripts/mcp/server-core.mts';
+import { launchOptions } from '../../../scripts/mcp/stdio.mts';
 import { CONNECT_TOOL, LIVE_PATHS, LIVE_WIRE, PAGE_AWAY_MS, POLL_HOLD_MS, pairingCode, pairingLink, readPairingCode, readPairingFragment, secretFrom, type LiveResult } from '../../agent/exec/live-wire';
 import type { PageOffer } from '../../agent/exec/tool-host';
 import { DEPLOY_TARGETS } from '../../platform/build/deploy-targets';
@@ -25,7 +26,7 @@ const OFFER = { tools: [TOOL, { ...TOOL, name: 'view_map', readOnly: true }], re
 const OFFERED = ['live_connect', 'place_object', 'view_map'];
 
 /** A live session with its protocol side, after the handshake as the agent host `Test Host`. */
-const program = (dev = false, handshake = true, offer: PageOffer = OFFER) => liveProgram({ dev, handshake, offer });
+const program = (dev = false, handshake = true, offer: PageOffer = OFFER, sites?: readonly string[]) => liveProgram({ dev, handshake, offer, sites });
 /** One request to the program as a browser page at `origin` sends it. */
 const post = (session: LiveSession, path: string, body: unknown, origin: string | null = SITE, host?: string) => postAs(session, path, body, origin, host);
 const json = replyJson;
@@ -48,6 +49,37 @@ describe('the pairing code', () => {
 });
 
 describe('the live mode of the MCP program', () => {
+  spec('ASST-111', 'answers a page at a site named at launch, and gives that site a pairing link with the code', async () => {
+    const address = 'https://map.example.com/petitmaker/';
+    const { session, secret, called } = await program(false, true, OFFER, [address]);
+    const pair = { wire: LIVE_WIRE, nonce: 'ab'.repeat(16) };
+    expect((await post(session, LIVE_PATHS.pair, pair, 'https://map.example.com')).status, 'the origin of the site named at launch').toBe(200);
+    expect((await post(session, LIVE_PATHS.pair, pair, 'https://elsewhere.example')).status, 'any other site is still refused').toBe(403);
+    const how = await called(CONNECT_TOOL);
+    const links = how.text.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('https://'));
+    expect(links).toContain(pairingLink('https://map.example.com/petitmaker', session.code()));
+    expect(links.map((link) => readPairingFragment(link.slice(link.indexOf('#')))), 'each read by the page as the code').toEqual(links.map(() => session.code()));
+    const tab = await page(session, secret, 'https://map.example.com');
+    expect(tab.programProved).toBe(true);
+    expect(tab.opened.status).toBe(200);
+  });
+
+  it('takes --site for a live start, and refuses an address it cannot answer or a file start', () => {
+    expect(launchOptions(['--live', '--site', 'https://map.example.com/petitmaker/']))
+      .toEqual({ live: true, dev: false, sites: ['https://map.example.com/petitmaker/'] });
+    expect(launchOptions(['--site', 'http://localhost:8080'], 'live'))
+      .toEqual({ live: true, dev: false, sites: ['http://localhost:8080'] });
+    expect(launchOptions(['--live', '--site', 'http://192.168.1.5:8080/']))
+      .toEqual({ live: true, dev: false, sites: ['http://192.168.1.5:8080/'] });
+    for (const bad of [
+      ['--live', '--site', 'ftp://map.example.com'],
+      ['--live', '--site', 'https://map.example.com/?q=1'],
+      ['--live', '--site', 'https://user:pass@map.example.com'],
+      ['--live', '--site'],
+      ['--dir', '/tmp', '--site', 'https://map.example.com'],
+    ]) expect(launchOptions(bad), bad.join(' ')).toBeNull();
+  });
+
   spec('ASST-111', 'answers only its own addresses, asked by one of the product\'s own sites', async () => {
     const { session } = await program();
     const pair = { wire: LIVE_WIRE, nonce: 'ab'.repeat(16) };

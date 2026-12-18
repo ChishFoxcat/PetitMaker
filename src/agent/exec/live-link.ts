@@ -16,11 +16,13 @@ import { isRecord } from '../../core/base/guards';
 import { createSignal } from '../../core/base/signal';
 import { APP_VERSION } from '../../platform/build/build-info';
 import { SUPPORTS_OUTSIDE_AGENT } from '../../platform/build/edition';
+import { siteRoot } from '../../platform/build/site-root';
+import { hmacSha256Sync } from '../../platform/device/sha256';
 import { localReachStates } from '../../platform/remote/local-reach';
 import { callerName } from './outside-seat';
 import type { OutsideCaller } from './runner';
 import {
-  HOST_SETUP, LIVE_PATHS, LIVE_WIRE, PAGE_AWAY_MS, PAIRING_CODE_CHARS, groupPairingCode, liveAddress, proofText, readPairingCode,
+  LIVE_PATHS, LIVE_WIRE, PAGE_AWAY_MS, PAIRING_CODE_CHARS, groupPairingCode, hostSetupFor, liveAddress, proofText, readPairingCode,
   type AnswerRequest, type GoneReply, type LiveAsk, type LiveResult, type OpenReply, type OpenRequest, type PairReply, type PairRequest,
   type PollReply, type PollRequest, type SessionRequest,
 } from './live-wire';
@@ -73,11 +75,17 @@ let round: Round | null = null;
 
 const hex = (bytes: Uint8Array): string => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** `text` signed with the code's secret, as the wire writes a proof. */
+/** `text` signed with the code's secret, as the wire writes a proof. A plain-http site has no Web Crypto subtle,
+ *  as a self-hosted container reached by its IP or domain has none, so the pure-JS HMAC signs there. */
 async function proof(secret: string, text: string): Promise<string> {
   const encode = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', encode.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, encode.encode(text))));
+  const message = encode.encode(text);
+  const subtle = typeof crypto === 'undefined' ? undefined : crypto.subtle;
+  if (subtle) {
+    const key = await subtle.importKey('raw', encode.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return hex(new Uint8Array(await subtle.sign('HMAC', key, message)));
+  }
+  return hex(hmacSha256Sync(encode.encode(secret), message));
 }
 
 /** One POST to the program. The body is plain text, so the browser asks no preflight, and nothing of the page's
@@ -251,8 +259,9 @@ export const outsideLink = {
   subscribe: (listener: () => void): (() => void) => published.subscribe(listener),
   /** How many characters a whole code has, its hyphens and spaces not counted. */
   codeChars: PAIRING_CODE_CHARS,
-  /** What the prompt for the user's own agent names: the server, its configuration, the plain command and the tool. */
-  setup: HOST_SETUP,
+  /** What the prompt for the user's own agent names: the server, its configuration, the plain command and the tool.
+   *  A page outside the product's own sites names itself with `--site` in that configuration and command. */
+  get setup() { return hostSetupFor(siteRoot()); },
   /** `typed` as the field that takes a code shows it: grouped as a code is written. */
   grouped: groupPairingCode,
   /** Whether `typed` reads as a whole code, which is when a surface lets the user begin. */
