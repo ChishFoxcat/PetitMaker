@@ -5,7 +5,8 @@
  *
  * The tab reaches the program, never the reverse (`src/agent/exec/live-wire.ts`): the program
  * listens on 127.0.0.1 alone, on a port the system picks, and answers a request only when it comes
- * from one of the product's own sites. It gives a session only to a page that proves it holds the
+ * from one of the product's own sites, a page served from this machine where started for it, or a
+ * site named at launch (`--site`). It gives a session only to a page that proves it holds the
  * secret of the pairing code made at this start, after proving the same itself, and nothing but that
  * session's requests reach the agent host's calls. `createLiveSession` is that whole logic with no
  * socket in it; `listenLive` puts it on the port.
@@ -18,15 +19,14 @@ import { GAME_NAME } from '../../src/core/game/profile';
 import { APP_NAME } from '../../src/i18n/terms/brand';
 import { DEPLOY_TARGETS } from '../../src/platform/build/deploy-targets';
 import {
-  CONNECT_TOOL, LIVE_PATHS, LIVE_WIRE, PAGE_AWAY_MS, POLL_HOLD_MS, SECRET_CHARS, pairingCode, pairingLink, proofText, secretFrom,
+  CONNECT_TOOL, LIVE_PATHS, LIVE_WIRE, PAGE_AWAY_MS, POLL_HOLD_MS, SECRET_CHARS, SITE_ORIGINS, pairingCode, pairingLink, proofText, readLiveSite, secretFrom,
   type GoneReply, type LiveAsk, type LiveResult, type OpenReply, type PairReply, type PollReply,
 } from '../../src/agent/exec/live-wire';
 import type { HostAnswer, HostResource, PageOffer, ToolHost } from '../../src/agent/exec/tool-host';
 import type { HostTool } from '../../src/agent/tools';
 import type { OwnTool, SessionHandle } from './server-core.mts';
 
-/** The sites whose pages the program answers: each deployment's own address and the address its releases are checked at. */
-export const SITE_ORIGINS: readonly string[] = Object.values(DEPLOY_TARGETS).flatMap((target) => [target.canonicalOrigin, target.candidateOrigin]);
+export { SITE_ORIGINS };
 /** A page served from this machine, which is the app under development and admitted only where the program is started for it. */
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 /** The program by the names a browser on this machine reaches it under; any other `Host` is a name pointed here from outside. */
@@ -51,9 +51,11 @@ const WITHDRAWN = 'Cancelled.';
 /** The most withdrawn calls kept for the tab to hear of. */
 const WITHDRAWN_KEPT = 256;
 
-interface LiveOptions {
+type LiveOptions = {
   /** Whether a page served from this machine is answered too, for the app under development. */
   dev: boolean;
+  /** Addresses of other sites' pages the program answers too, and gives pairing links for (`--site`). */
+  sites?: readonly string[];
   /** The agent host's name for itself, as its handshake gave it. */
   agent(): string;
   /** What a page offers, listed while no tab is connected: an agent host may read the lists once, before the user
@@ -61,7 +63,7 @@ interface LiveOptions {
   offer: PageOffer;
   /** The secret's source, eight bytes a start. */
   random?: () => Uint8Array;
-}
+};
 
 /** One request to the program's port, as the listener read it. */
 export interface LiveHttpRequest {
@@ -149,6 +151,11 @@ export function createLiveSession(opts: LiveOptions): {
 } {
   const secret = secretFrom((opts.random ?? (() => randomBytes(8)))());
   if (secret.length !== SECRET_CHARS) throw new Error('the pairing secret needs eight random bytes');
+  const extraSites = (opts.sites ?? []).map((address) => {
+    const site = readLiveSite(address);
+    if (!site) throw new Error(`not a site address: ${address}`);
+    return site;
+  });
   const proof = (text: string): string => createHmac('sha256', secret).update(text).digest('hex');
   let port = 0;
   let paired: Paired | undefined;
@@ -161,7 +168,7 @@ export function createLiveSession(opts: LiveOptions): {
   const changed = (): void => { for (const listener of listeners) listener(); };
 
   const admitted = (origin: string | undefined): origin is string => origin !== undefined
-    && (SITE_ORIGINS.includes(origin) || (opts.dev && DEV_ORIGIN.test(origin)));
+    && (SITE_ORIGINS.includes(origin) || extraSites.some((site) => site.origin === origin) || (opts.dev && DEV_ORIGIN.test(origin)));
 
   /** The sessions this start gave and ended, newest last, so a page that still names one is told it ended. */
   const former: string[] = [];
@@ -337,8 +344,11 @@ export function createLiveSession(opts: LiveOptions): {
     return reply(200, origin, { asks, withdrawn: [...session.withdrawn] } satisfies PollReply);
   }
 
-  /** Each of the product's sites by the address that opens it with the code in its pairing step. */
-  const links = (code: string): string[] => Object.values(DEPLOY_TARGETS).map((target) => pairingLink(target.canonicalOrigin, code));
+  /** Each of the product's sites and each site named at launch by the address that opens it with the code in its pairing step. */
+  const links = (code: string): string[] => {
+    const addresses = [...Object.values(DEPLOY_TARGETS).map((target) => target.canonicalOrigin), ...extraSites.map((site) => site.base)];
+    return [...new Set(addresses)].map((address) => pairingLink(address, code));
+  };
   const howTo = (): string => {
     const code = pairingCode(port, secret);
     return [

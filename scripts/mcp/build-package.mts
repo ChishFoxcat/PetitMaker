@@ -89,9 +89,11 @@ ${JSON.stringify(JSON.parse(HOST_CONFIG), null, 2)}
 
 An agent that asks for a command instead takes \`npx -y ${PROGRAM_PACKAGE}@latest\`. Your agent starts the program by itself.
 
+A page served from another address, such as a self-hosted copy, names itself with \`--site\`, for example \`npx -y ${PROGRAM_PACKAGE}@latest --site https://petitmaker.example.com\` in the configuration's args or the command. The prompt copied from that page's assistant panel includes the argument.
+
 ## Connect
 
-1. Open PetitMaker (${sites.join(' or ')}) in a browser on the same computer, with the map you want to work on.
+1. Open PetitMaker (${sites.join(' or ')}) or the site named with \`--site\` in a browser on the same computer, with the map you want to work on.
 2. Ask your agent to connect to PetitMaker. It shows you a link and a pairing code.
 3. Open the link, which fills in the code in the assistant's panel, or choose the action there that connects an external agent and type the code. Then press Connect.
 
@@ -102,7 +104,7 @@ The code is new each time the program starts, and nothing connects until you pre
 - The agent's work shows in PetitMaker's assistant panel as a job. The oversight level you chose there decides which edits wait for your approval, and you can stop the job or take it back whole.
 - Every edit passes the game's building rules, as an edit by PetitMaker's own assistant does.
 - The program holds no map and runs none of the editor. It carries only the list of the tab's tools (their names, descriptions and arguments) and readings (their names), so your agent sees them from the start, and passes your agent's calls to the tab, which does the work on the site's own version.
-- The program listens only on your own computer (127.0.0.1), answers only pages of PetitMaker's own sites, and connects only to a page that holds the pairing code. The code itself is never sent.
+- The program listens only on your own computer (127.0.0.1), answers only pages of PetitMaker's own sites and any site named with \`--site\`, and connects only to a page that holds the pairing code. The code itself is never sent.
 - Chrome asks whether the site may reach your local network: allow it. Safari does not let a page on a website reach a program on the same computer, so use another browser.
 
 ## Map files without a browser

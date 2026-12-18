@@ -12,8 +12,42 @@
  * (`proofText`), the program first, so a page sends nothing of the code to a program that is not the
  * one the user read it from.
  */
+import { DEPLOY_TARGETS } from '../../platform/build/deploy-targets.ts';
 import type { HostTool } from '../tools';
 import type { HostAnswer, HostResource } from './tool-host';
+
+/** The name the program's server goes under in an agent host's configuration. */
+const HOST_SERVER = 'petitmaker';
+
+/** The origins of the product's own deployments, whose pages the live program answers without being told. */
+export const SITE_ORIGINS: readonly string[] = Object.values(DEPLOY_TARGETS).flatMap((target) => [target.canonicalOrigin, target.candidateOrigin]);
+
+/** One page the live program answers besides the product's own sites: the origin a browser's `Origin` names, and
+ *  the address its pairing link opens. */
+export type LiveSite = {
+  /** The origin the page sends, with no trailing slash. */
+  origin: string;
+  /** The page's base address, with no trailing slash. */
+  base: string;
+  /** The name its entry takes in an agent host's configuration, distinct from another site's. */
+  server: string;
+};
+
+/**
+ * Reads a site address for the live program: `https://host[:port][/base]` or `http://host[:port][/base]`,
+ * with no query, fragment or credentials. Plain http is admitted because a self-hosted container or
+ * development server is often reached that way, and the page signs its proof without Web Crypto subtle.
+ * A site's address names the origin its pages send, the base its pairing link opens and the server
+ * name its configuration entry takes.
+ */
+export function readLiveSite(address: string): LiveSite | undefined {
+  let url: URL;
+  try { url = new URL(address); } catch { return undefined; }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') return undefined;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  const host = `${url.hostname}${url.port === '' ? '' : `-${url.port}`}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return { origin: url.origin, base: `${url.origin}${url.pathname.replace(/\/+$/, '')}`, server: `${HOST_SERVER}-${host || 'site'}` };
+}
 
 /** The wire's version: a page and a program that differ do not pair. */
 export const LIVE_WIRE = 1;
@@ -77,8 +111,9 @@ export function readPairingCode(typed: string): { port: number; secret: string }
 /** The npm package that carries the program, by the name an agent host starts it under. */
 export const PROGRAM_PACKAGE = 'petitmaker-mcp';
 
-/** The name the program's server goes under in an agent host's configuration. */
-const HOST_SERVER = 'petitmaker';
+/** The program's one tool before a tab is paired, which gives the pairing code and the pairing links. */
+export const CONNECT_TOOL = 'live_connect';
+
 /** How an agent host starts the program. It asks for the latest release at each start, so a restart takes the program
  *  that matches the site. */
 const HOST_START = { command: 'npx', args: ['-y', `${PROGRAM_PACKAGE}@latest`] };
@@ -86,21 +121,38 @@ const HOST_START = { command: 'npx', args: ['-y', `${PROGRAM_PACKAGE}@latest`] }
 /** The entry an agent host's configuration takes to start the program, as one line of JSON. */
 export const HOST_CONFIG = JSON.stringify({ mcpServers: { [HOST_SERVER]: HOST_START } });
 
-/** The program's one tool before a tab is paired, which gives the pairing code and the pairing links. */
-export const CONNECT_TOOL = 'live_connect';
-
 /** What the prompt a user hands their own agent names, so the agent can add the program and ask it for the code: the
  *  server's name, its configuration entry, the same start as a plain command, and the tool to call. */
-export const HOST_SETUP = {
+export type HostSetup = { server: string; config: string; command: string; tool: string };
+
+/** The prompt facts for the product's own sites: the program starts as the latest package and answers them alone. */
+export const HOST_SETUP: HostSetup = {
   server: HOST_SERVER, config: HOST_CONFIG, command: [HOST_START.command, ...HOST_START.args].join(' '), tool: CONNECT_TOOL,
-} as const;
+};
+
+/**
+ * The prompt facts for the page at `page`: a product site keeps `HOST_SETUP`, and any other site names
+ * itself with `--site` so the program answers its pages and gives its link too. Its server entry takes
+ * a name of its own, so adding it leaves an entry for another site alone.
+ */
+export function hostSetupFor(page: string): HostSetup {
+  const site = readLiveSite(page);
+  if (!site || SITE_ORIGINS.includes(site.origin)) return HOST_SETUP;
+  const start = { command: HOST_START.command, args: [...HOST_START.args, '--site', site.base] };
+  return {
+    server: site.server,
+    config: JSON.stringify({ mcpServers: { [site.server]: start } }),
+    command: [start.command, ...start.args].join(' '),
+    tool: CONNECT_TOOL,
+  };
+}
 
 /** The name a pairing code goes under in a page address's fragment: `https://<site>/#pair=<code>`. */
 const PAIR_FRAGMENT = 'pair';
 
-/** The address that opens the page at `origin` with `code` in its pairing step. The code rides in the fragment, which
+/** The address that opens the page at `site` with `code` in its pairing step. The code rides in the fragment, which
  *  a browser sends to no server and keeps out of the referrer. */
-export const pairingLink = (origin: string, code: string): string => `${origin}/#${PAIR_FRAGMENT}=${code}`;
+export const pairingLink = (site: string, code: string): string => `${site.replace(/\/+$/, '')}/#${PAIR_FRAGMENT}=${code}`;
 
 /** The code a page address's fragment (`location.hash`) hands over: the fragment is `#pair=` and a whole code, and
  *  nothing else. Any other fragment gives undefined and is not this wire's to touch. */

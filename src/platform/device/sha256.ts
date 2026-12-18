@@ -1,6 +1,7 @@
-// Async SHA-256: Web Crypto where available, else a pure-JS implementation. `crypto.subtle`
-// exists only in secure contexts, and the app must also run from a plain-http origin (a LAN IP,
-// a tunnel, an http mirror) — without the fallback every share-code build there throws.
+// Async SHA-256 and HMAC-SHA-256: Web Crypto where available, else pure-JS implementations.
+// `crypto.subtle` exists only in secure contexts, and the app must also run from a plain-http
+// origin (a LAN IP, a tunnel, an http mirror, a self-hosted container) — without the fallback
+// every share-code build and live pairing there throws.
 
 // FIPS 180-4 round constants: fractional parts of the cube roots of the first 64 primes.
 const K = new Uint32Array([
@@ -57,6 +58,22 @@ function sha256Sync(bytes: Uint8Array): Uint8Array {
   const ov = new DataView(out.buffer);
   for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]!, false);
   return out;
+}
+
+/** Pure-JS HMAC-SHA-256 (RFC 2104) over `sha256Sync`, for callers that must sign where `crypto.subtle` is absent. */
+export function hmacSha256Sync(key: Uint8Array, message: Uint8Array): Uint8Array {
+  const block = 64;
+  const padded = new Uint8Array(block);
+  padded.set(key.length > block ? sha256Sync(key) : key);
+  const inner = new Uint8Array(block + message.length);
+  const outer = new Uint8Array(block + 32);
+  for (let i = 0; i < block; i++) {
+    inner[i] = padded[i]! ^ 0x36;
+    outer[i] = padded[i]! ^ 0x5c;
+  }
+  inner.set(message, block);
+  outer.set(sha256Sync(inner), block);
+  return sha256Sync(outer);
 }
 
 export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
